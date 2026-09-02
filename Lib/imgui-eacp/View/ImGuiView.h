@@ -141,9 +141,6 @@ private:
     void updateCursor();
     void updateFocus();
 
-    void sendMousePosition(const Graphics::MouseEvent& event);
-    void sendText(const Graphics::KeyEvent& event);
-
     double secondsSinceLastFrame();
 
     ViewOptions options;

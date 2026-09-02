@@ -64,14 +64,32 @@ private:
 } // namespace
 
 DrawRenderer::DrawRenderer(int sampleCount)
+    : DrawRenderer(DrawTarget {.sampleCount = sampleCount})
 {
+}
+
+DrawRenderer::DrawRenderer(const DrawTarget& target)
+{
+    auto descriptor = GPU::RenderPipelineDescriptor {};
+
+    descriptor.sampleCount = target.sampleCount;
+    descriptor.colorFormat = target.colorFormat;
+    descriptor.topology = GPU::PrimitiveTopology::Triangles;
+
     // AlphaBlend rather than the default None: every edge ImGui draws is
     // antialiased in the vertex colours, so an opaque pipeline would punch the
     // coverage straight through whatever is behind the UI.
-    shader.prepare(sampleCount,
-                   false,
-                   GPU::PrimitiveTopology::Triangles,
-                   GPU::BlendMode::AlphaBlend);
+    descriptor.blendMode = GPU::BlendMode::AlphaBlend;
+
+    // Declared where the pass has them, and inert either way: the UI is drawn in
+    // the order ImGui listed it, so there is nothing for a depth test to decide
+    // and nothing a depth write could be read back for.
+    descriptor.depth = target.depth;
+    descriptor.depthCompare = GPU::CompareFunction::Always;
+    descriptor.depthWrite = false;
+    descriptor.stencil = target.stencil;
+
+    shader.prepare(descriptor);
 }
 
 ImTextureID DrawRenderer::toTextureID(const GPU::Texture& texture)

@@ -53,6 +53,39 @@ struct DrawShader final : GPU::ShaderProgram
     EACP_SHADER(displayOrigin, displaySize, image)
 };
 
+// What the pass these draws land in is made of.
+//
+// The pipeline is built once, in the constructor, and both backends reject a
+// draw whose pipeline disagrees with its pass about any of these — so this is
+// not a set of preferences, it is a description of somebody else's attachment.
+//
+// It exists for the UI drawn as an overlay, inside a host renderer's frame,
+// where the target is whatever that renderer composes into rather than a pass
+// this library opened. ImGuiView's own pass has none of these and takes the
+// defaults.
+struct DrawTarget
+{
+    // GPUView::sampleCount() for a drawable, or 1 for a texture target — a
+    // texture on eacp being single-sampled by construction.
+    int sampleCount = 1;
+
+    // Whether the pass carries a depth-stencil attachment. Not a request for
+    // one: the UI neither tests nor writes depth, and with this set the pipeline
+    // compares Always and writes nothing. It is the pipeline agreeing with a
+    // pass that carries the planes for its own reasons, which is the ordinary
+    // case inside a 3D renderer's frame.
+    //
+    // The two are separate because the pipeline declares them separately; a
+    // target whose attachment has a stencil plane sets both.
+    bool depth = false;
+    bool stencil = false;
+
+    // The colour attachment's format — a drawable's by default, and
+    // GPU::pixelFormatFor(the texture's format) when the frame is composed into
+    // one.
+    GPU::PixelFormat colorFormat = GPU::PixelFormat::BGRA8Unorm;
+};
+
 // Turns one frame of ImDrawData into eacp GPU calls.
 //
 // Deliberately split in two. Creating a texture, uploading to one and rewriting
@@ -65,6 +98,9 @@ public:
     // sampleCount must match the render target the draws land in
     // (GPUView::sampleCount()), since the pipeline is built here.
     explicit DrawRenderer(int sampleCount);
+
+    // The same, for a pass this library did not open — see DrawTarget.
+    explicit DrawRenderer(const DrawTarget& target);
 
     // Textures and geometry. Call before Frame::beginPass.
     void prepare(ImDrawData& drawData);

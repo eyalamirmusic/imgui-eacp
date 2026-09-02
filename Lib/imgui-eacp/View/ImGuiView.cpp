@@ -5,7 +5,6 @@
 #include <eacp/Core/App/Clipboard.h>
 
 #include <algorithm>
-#include <cfloat>
 
 namespace eacp::Gui
 {
@@ -47,24 +46,6 @@ void writeClipboard(ImGuiContext*, const char* text)
 {
     if (text != nullptr)
         Clipboard::copyText(text);
-}
-
-// A wheel unit scrolls an ImGui window by five lines of text, so a trackpad's
-// delta — which eacp reports in points — is divided by that to make the content
-// follow the fingers 1:1. A notched wheel already reports one line per detent,
-// which is the unit ImGui's other backends feed it.
-float toWheelUnits(float delta, bool precise, float fontSize)
-{
-    if (!precise)
-        return delta;
-
-    return delta / std::max(1.0f, fontSize * 5.0f);
-}
-
-bool isPrintable(char character)
-{
-    const auto value = static_cast<unsigned char>(character);
-    return value >= 0x20 && value != 0x7f;
 }
 
 // The system UI font, as a path rather than through the platform's font APIs:
@@ -286,18 +267,11 @@ void ImGuiView::render(GPU::Frame& frame)
     renderer.encode(pass);
 }
 
-void ImGuiView::sendMousePosition(const Graphics::MouseEvent& event)
-{
-    ImGui::GetIO().AddMousePosEvent(event.pos.x, event.pos.y);
-}
-
 void ImGuiView::mouseDown(const Graphics::MouseEvent& event)
 {
     auto scope = ContextScope {context};
 
-    sendMousePosition(event);
-    ImGui::GetIO().AddMouseButtonEvent(toImGuiButton(event.button), true);
-
+    sendMouseButton(ImGui::GetIO(), event, true);
     repaint();
 }
 
@@ -305,9 +279,7 @@ void ImGuiView::mouseUp(const Graphics::MouseEvent& event)
 {
     auto scope = ContextScope {context};
 
-    sendMousePosition(event);
-    ImGui::GetIO().AddMouseButtonEvent(toImGuiButton(event.button), false);
-
+    sendMouseButton(ImGui::GetIO(), event, false);
     repaint();
 }
 
@@ -315,7 +287,7 @@ void ImGuiView::mouseDragged(const Graphics::MouseEvent& event)
 {
     auto scope = ContextScope {context};
 
-    sendMousePosition(event);
+    sendMousePosition(ImGui::GetIO(), event);
     repaint();
 }
 
@@ -323,7 +295,7 @@ void ImGuiView::mouseMoved(const Graphics::MouseEvent& event)
 {
     auto scope = ContextScope {context};
 
-    sendMousePosition(event);
+    sendMousePosition(ImGui::GetIO(), event);
     repaint();
 }
 
@@ -331,63 +303,31 @@ void ImGuiView::mouseExited(const Graphics::MouseEvent&)
 {
     auto scope = ContextScope {context};
 
-    // The pointer is nowhere, which is what ImGui reads a coordinate off the
-    // end of the world as — anything else leaves a widget hovered forever.
-    ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
-
+    sendMouseExited(ImGui::GetIO());
     repaint();
 }
 
 void ImGuiView::mouseWheel(const Graphics::MouseEvent& event)
 {
     auto scope = ContextScope {context};
-    auto& io = ImGui::GetIO();
 
-    const auto fontSize = ImGui::GetStyle().FontSizeBase;
-
-    sendMousePosition(event);
-    io.AddMouseWheelEvent(
-        toWheelUnits(event.delta.x, event.preciseScrolling, fontSize),
-        toWheelUnits(event.delta.y, event.preciseScrolling, fontSize));
-
+    sendMouseWheel(ImGui::GetIO(), event, ImGui::GetStyle().FontSizeBase);
     repaint();
-}
-
-void ImGuiView::sendText(const Graphics::KeyEvent& event)
-{
-    // Return, Tab and Escape arrive with a control character in `characters`;
-    // ImGui wants those as keys only, never as typed text.
-    for (auto character: event.characters)
-        if (!isPrintable(character))
-            return;
-
-    ImGui::GetIO().AddInputCharactersUTF8(event.characters.c_str());
 }
 
 void ImGuiView::keyDown(const Graphics::KeyEvent& event)
 {
     auto scope = ContextScope {context};
-    auto& io = ImGui::GetIO();
 
-    addModifiers(io, event.modifiers);
-    io.AddKeyEvent(toImGuiKey(event.keyCode), true);
-
-    // A shortcut is not text: Cmd+V has to reach the paste handler rather than
-    // inserting a "v" into whatever field has focus.
-    if (!event.modifiers.command && !event.modifiers.control)
-        sendText(event);
-
+    sendKey(ImGui::GetIO(), event, true);
     repaint();
 }
 
 void ImGuiView::keyUp(const Graphics::KeyEvent& event)
 {
     auto scope = ContextScope {context};
-    auto& io = ImGui::GetIO();
 
-    addModifiers(io, event.modifiers);
-    io.AddKeyEvent(toImGuiKey(event.keyCode), false);
-
+    sendKey(ImGui::GetIO(), event, false);
     repaint();
 }
 } // namespace eacp::Gui

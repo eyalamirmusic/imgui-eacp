@@ -1,5 +1,8 @@
 #include "KeyMap.h"
 
+#include <algorithm>
+#include <cfloat>
+
 namespace eacp::Gui
 {
 ImGuiKey toImGuiKey(std::uint16_t keyCode)
@@ -242,5 +245,76 @@ void addModifiers(ImGuiIO& io, const Graphics::ModifierKeys& modifiers)
     io.AddKeyEvent(ImGuiMod_Ctrl, modifiers.control);
     io.AddKeyEvent(ImGuiMod_Alt, modifiers.alt);
     io.AddKeyEvent(ImGuiMod_Super, modifiers.command);
+}
+
+namespace
+{
+// A wheel unit scrolls an ImGui window by five lines of text, so a trackpad's
+// delta — which eacp reports in points — is divided by that to make the content
+// follow the fingers 1:1. A notched wheel already reports one line per detent,
+// which is the unit ImGui's other backends feed it.
+float toWheelUnits(float delta, bool precise, float fontSize)
+{
+    if (!precise)
+        return delta;
+
+    return delta / std::max(1.0f, fontSize * 5.0f);
+}
+
+bool isPrintable(char character)
+{
+    const auto value = static_cast<unsigned char>(character);
+    return value >= 0x20 && value != 0x7f;
+}
+
+// Return, Tab and Escape arrive with a control character in `characters`; ImGui
+// wants those as keys only, never as typed text.
+void sendText(ImGuiIO& io, const Graphics::KeyEvent& event)
+{
+    for (auto character: event.characters)
+        if (!isPrintable(character))
+            return;
+
+    io.AddInputCharactersUTF8(event.characters.c_str());
+}
+} // namespace
+
+void sendMousePosition(ImGuiIO& io, const Graphics::MouseEvent& event)
+{
+    io.AddMousePosEvent(event.pos.x, event.pos.y);
+}
+
+void sendMouseButton(ImGuiIO& io, const Graphics::MouseEvent& event, bool down)
+{
+    sendMousePosition(io, event);
+    io.AddMouseButtonEvent(toImGuiButton(event.button), down);
+}
+
+void sendMouseExited(ImGuiIO& io)
+{
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+}
+
+void sendMouseWheel(ImGuiIO& io, const Graphics::MouseEvent& event, float fontSize)
+{
+    sendMousePosition(io, event);
+
+    io.AddMouseWheelEvent(
+        toWheelUnits(event.delta.x, event.preciseScrolling, fontSize),
+        toWheelUnits(event.delta.y, event.preciseScrolling, fontSize));
+}
+
+void sendKey(ImGuiIO& io, const Graphics::KeyEvent& event, bool down)
+{
+    addModifiers(io, event.modifiers);
+    io.AddKeyEvent(toImGuiKey(event.keyCode), down);
+
+    if (!down)
+        return;
+
+    // A shortcut is not text: Cmd+V has to reach the paste handler rather than
+    // inserting a "v" into whatever field has focus.
+    if (!event.modifiers.command && !event.modifiers.control)
+        sendText(io, event);
 }
 } // namespace eacp::Gui
