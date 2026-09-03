@@ -256,16 +256,16 @@ void DrawRenderer::appendList(const ImDrawList& list, ImVec2 origin, ImVec2 scal
 
 void DrawRenderer::uploadGeometry()
 {
-    vertexBuffer = nullptr;
-    indexBuffer = nullptr;
+    vertexBuffer = {};
+    indexBuffer = {};
 
     if (vertices.empty() || indices.empty())
         return;
 
-    vertexBuffer = &vertexStream.write(
+    vertexBuffer = vertexStream.write(
         vertices.data(), sizeof(DrawVertex) * (std::size_t) vertices.size());
 
-    indexBuffer = &indexStream.write(
+    indexBuffer = indexStream.write(
         indices.data(), sizeof(ImDrawIdx) * (std::size_t) indices.size());
 }
 
@@ -296,7 +296,7 @@ void DrawRenderer::prepare(ImDrawData& drawData)
 void DrawRenderer::bindState(GPU::RenderPass& pass)
 {
     pass.setPipeline(shader.pipeline());
-    pass.setVertexBuffer(*vertexBuffer);
+    pass.setVertexBuffer(vertexBuffer);
     pass.setVertexUniforms(shader);
     pass.setFragmentUniforms(shader);
 }
@@ -305,7 +305,7 @@ void DrawRenderer::encode(GPU::RenderPass& pass)
 {
     auto timer = ScopedTimer {encodeTime};
 
-    if (commands.empty() || vertexBuffer == nullptr || indexBuffer == nullptr)
+    if (commands.empty() || !vertexBuffer.isValid() || !indexBuffer.isValid())
         return;
 
     bindState(pass);
@@ -325,7 +325,7 @@ void DrawRenderer::encode(GPU::RenderPass& pass)
 
         pass.setScissorRect(command.scissor);
         pass.setFragmentTexture(*command.texture, 0, drawSampling);
-        pass.drawIndexed(*indexBuffer,
+        pass.drawIndexed(indexBuffer,
                          command.indexCount,
                          drawIndexFormat,
                          command.firstIndex,

@@ -183,15 +183,16 @@ private:
 
     // The geometry is rewritten from scratch every tick, and writing into a
     // buffer a frame still on the GPU is reading tears the picture. The streams
-    // hand back one no in-flight frame is reading, and recycle it once that
-    // frame cannot be.
+    // hand back a slice of an arena no in-flight frame is reading, and recycle
+    // the arena once that frame cannot be.
     GPU::StreamingBuffers vertexStream {GPU::BufferUsage::Vertex};
     GPU::StreamingBuffers indexStream {GPU::BufferUsage::Index};
 
-    // What this frame's prepare() wrote, for its encode() to bind. Null between
-    // a frame with no geometry and the next upload.
-    const GPU::Buffer* vertexBuffer = nullptr;
-    const GPU::Buffer* indexBuffer = nullptr;
+    // What this frame's prepare() wrote, for its encode() to bind: the slices
+    // the streams handed back. Invalid between a frame with no geometry and
+    // the next upload.
+    GPU::BufferRange vertexBuffer;
+    GPU::BufferRange indexBuffer;
 
     std::chrono::nanoseconds prepareTime {};
     std::chrono::nanoseconds encodeTime {};
