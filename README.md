@@ -9,20 +9,18 @@ module — Metal on Apple platforms, D3D12 on Windows, with nothing to select.
 
 using namespace eacp;
 
-struct MyApp
+struct MyPanel : Gui::ImGuiView
 {
-    MyApp()
-    {
-        view.onDraw = [] { ImGui::ShowDemoWindow(); };
-        window.setContentView(view);
-    }
-
-    Gui::ImGuiView view;
-    Graphics::Window window;
+    void draw() override { ImGui::ShowDemoWindow(); }
 };
 
-int main() { return Apps::run<MyApp>(); }
+int main() { return Graphics::runWindowedApp<MyPanel>(); }
 ```
+
+`runWindowedApp` is eacp's `main()` for one view in one window; an app with more
+than that holds a `Graphics::ViewWindow<MyPanel>` per window, or builds the
+`Window` itself. A view that keeps no state can set `onDraw` instead of
+overriding `draw()`.
 
 `Gui::ImGuiView` is an ordinary view in the eacp hierarchy: give it bounds, put
 it beside a `WebView`, stack a shape layer over it, snapshot it with
@@ -50,12 +48,15 @@ keep separate windows, settings and input state.
   model; this backend's overlay reports its node tree, materials, geometry cost
   and per-pass GPU timings. The 3D view is an `ImGui::Image` of a render target,
   because the UI's pass has no depth attachment and a scene needs one — see
-  `ImGuiView::onBeforePass`.
+  `ImGuiView::onBeforePass`. It builds only against an eacp that has an
+  `eacp-mesh` target, and no eacp branch currently does, so a normal configure
+  skips it.
 
 ## Building
 
-CMake 3.31+ and a C++20 toolchain. eacp and Dear ImGui are fetched by CPM at
-configure time; nothing needs installing.
+CMake 3.31+ and a C++20 toolchain, on macOS, iOS or Windows. eacp (its `develop`
+branch) and Dear ImGui are fetched by CPM at configure time; nothing needs
+installing.
 
 ```bash
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug -DEACP_UNITY_BUILD=OFF
@@ -67,7 +68,7 @@ Output:
 - `build/Apps/Demo/Demo.app` (macOS bundle)
 - `build/Apps/MixedViews/MixedViews.app`
 - `build/Apps/Bench/Bench.app`
-- `build/Apps/Model/Model.app`
+- `build/Apps/Model/Model.app` (only where eacp has `eacp-mesh`)
 
 To build against a local eacp checkout — the usual case when the two are being
 developed together:
@@ -93,10 +94,10 @@ for the whole of its lifetime.
 
 Geometry goes through `GPU::StreamingBuffers`. The UI is rebuilt from scratch
 every tick, and writing into a buffer a frame still on the GPU is reading tears
-the picture, so each frame is handed a buffer no in-flight frame is reading —
-recycled once that frame can no longer be on the GPU, which means a steady UI
-allocates nothing. The demo panel's "GPU buffers created" is that claim,
-reported live.
+the picture, so each frame is handed a slice of an arena no in-flight frame is
+reading — reclaimed once that frame can no longer be on the GPU, which means a
+steady UI allocates nothing. The demo panel's "GPU buffers created" is that
+claim, reported live.
 
 Every draw list shares one vertex stream, and each draw carries its own base
 vertex to say where its list starts in it — so the indices are copied through
@@ -109,10 +110,20 @@ glyph at a time through `Texture::update`'s region overload instead of being
 rebuilt and re-sent whole.
 
 **Coordinates.** Everything ImGui is handed is in logical points, like the rest
-of eacp: `io.DisplaySize` is the view's bounds and `io.DisplayFramebufferScale`
-is `GPUView::backingScale()`. The atlas is rasterized at that density, so a 15pt
-font is 15pt on a Retina panel and on a conventional one. Only the scissor rect
-is in pixels, because that is what both backends' scissor state means.
+of eacp: `io.DisplaySize` is the frame's `logicalSize()` and
+`io.DisplayFramebufferScale` its `backingScale()`. The atlas is rasterized at
+that density, so a 15pt font is 15pt on a Retina panel and on a conventional
+one. Only the scissor rect is in pixels, because that is what both backends'
+scissor state means. Both are read from the `GPU::Frame`, which describes the
+target actually being rendered — a `renderToImage` snapshot at its own scale,
+or a drawable already at its new size during a live resize — so a scissor is
+always computed for the pixels it clips.
+
+**Focus and device loss.** ImGui is told it has focus only while the view has
+keyboard focus *and* its window is the active one, read from
+`WindowEvents::input.isActive()`. On Windows, a lost GPU device is survived:
+the view rebuilds its renderer and textures in its override of
+`GPUView::deviceRestored()`.
 
 **Fonts.** `ViewOptions::fontPath` defaults to the platform's UI font — SF Pro
 on macOS, Segoe UI on Windows — and falls back to ImGui's built-in font if the
@@ -128,29 +139,13 @@ texture alive for the frame that draws it.
 
 ## Known gaps
 
-- Window activation is not wired to `io.AddFocusEvent` from the window itself;
-  the view polls its own `hasFocus()` instead, which is per-view keyboard focus
-  rather than per-window activation. eacp does expose the event —
-  `WindowEvents::onActivationChanged`, on both backends — but it is a single
-  `std::function`, so a view assigning it would replace the host app's handler.
-  Wiring this wants a multicast listener on eacp's side first.
 - No IME hook (`Platform_SetImeDataFn`), so composing scripts fall back to the
-  platform's own input handling.
+  platform's own input handling. eacp's `View` has no composition API for one
+  to call yet.
 - eacp's `MouseCursor` has no diagonal resize shapes, so ImGui's two corner
-  grips come back as the arrow. On Windows no shape is applied at all —
-  `View::setMouseCursor` stores the value pending `WM_SETCURSOR` handling in the
-  host window — so every cursor this backend asks for is the arrow there.
+  grips come back as the arrow. The other shapes apply on both platforms.
 - Multi-viewport is out of scope: this is the master branch of ImGui, one
   viewport per view.
-- `renderToImage` at a scale other than the view's own `backingScale()` clips
-  wrongly. `io.DisplayFramebufferScale` comes from `backingScale()`, and a clip
-  rect is multiplied by it to reach render-target pixels — which is what
-  `RenderPass::setScissorRect` documents callers should do — but a snapshot
-  renders into a target sized by the scale *it* was given. When the two differ
-  every scissor is off by the ratio: too large clips nothing, too small cuts
-  content away. On-screen rendering is unaffected, because there the two always
-  agree. Fixing it properly wants eacp to tell a view what scale the frame it is
-  rendering is at, rather than the view assuming its display's.
 
 ## License
 

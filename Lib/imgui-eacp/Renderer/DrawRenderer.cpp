@@ -164,6 +164,13 @@ void DrawRenderer::releaseTextures(ImVector<ImTextureData*>& atlasTextures)
             destroyTexture(*texture);
 }
 
+void DrawRenderer::invalidateTextures(ImVector<ImTextureData*>& atlasTextures)
+{
+    for (auto* texture: atlasTextures)
+        if (texture->BackendUserData != nullptr)
+            destroyTexture(*texture);
+}
+
 void DrawRenderer::appendVertices(const ImDrawList& list)
 {
     const auto first = vertices.size();

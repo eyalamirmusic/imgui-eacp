@@ -332,17 +332,9 @@ Graphics::WindowOptions windowOptions()
 
     return options;
 }
-
-struct BenchApp
-{
-    BenchApp() { window.setContentView(view); }
-
-    BenchView view;
-    Graphics::Window window {windowOptions()};
-};
 } // namespace
 
 int main()
 {
-    return Apps::run<BenchApp>();
+    return Graphics::runWindowedApp<BenchView>(windowOptions());
 }

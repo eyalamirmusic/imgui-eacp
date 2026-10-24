@@ -90,17 +90,9 @@ Graphics::WindowOptions windowOptions()
 
     return options;
 }
-
-struct DemoApp
-{
-    DemoApp() { window.setContentView(view); }
-
-    DemoView view;
-    Graphics::Window window {windowOptions()};
-};
 } // namespace
 
 int main()
 {
-    return Apps::run<DemoApp>();
+    return Graphics::runWindowedApp<DemoView>(windowOptions());
 }

@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace eacp::Gui
@@ -52,10 +53,12 @@ struct ViewOptions
     // asks for it to be timed: the pass then turns up in
     // GPU::Device::lastFrameTimings() with how long the hardware spent on it.
     //
-    // Empty by default, because timing is not free — it is two hardware counter
-    // samples per pass — and an app that never looks at the numbers should not
-    // pay for them. A window holding two ImGuiViews gives them different names
-    // here, or the breakdown has two rows that cannot be told apart.
+    // Empty by default, because timing is not free — it is hardware timestamps
+    // on every pass, two on D3D12 and four on Metal, which samples the vertex
+    // and fragment stages apart — and an app that never looks at the numbers
+    // should not pay for them. A window holding two ImGuiViews gives them
+    // different names here, or the breakdown has two rows that cannot be told
+    // apart.
     std::string passLabel;
 };
 
@@ -111,7 +114,7 @@ public:
 
     ImGuiContext* getContext() const { return context; }
 
-    const DrawRenderer& getRenderer() const { return renderer; }
+    const DrawRenderer& getRenderer() const { return *renderer; }
 
     // Reads the system clipboard into storage owned by this view and returns
     // it. Public because ImGui's paste hook is a plain function pointer that
@@ -134,17 +137,25 @@ protected:
     virtual void draw() { onDraw(); }
     virtual void beforePass(GPU::Frame& frame) { onBeforePass(frame); }
 
+    // Rebuilds the pipeline and geometry streams, and has ImGui hand every
+    // texture over for creation again: all of them were made on the device
+    // that was lost. A subclass overriding this calls it first.
+    void deviceRestored() override;
+
 private:
     void configureContext();
     void loadFont() const;
-    void beginFrame();
+    void beginFrame(const GPU::Frame& frame);
     void updateCursor();
     void updateFocus();
 
     double secondsSinceLastFrame();
 
     ViewOptions options;
-    DrawRenderer renderer;
+
+    // Optional only so a device restore can build it again in place: the
+    // pipeline it compiles in its constructor dies with the device.
+    std::optional<DrawRenderer> renderer;
 
     ImGuiContext* context = nullptr;
 

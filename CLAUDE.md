@@ -35,28 +35,29 @@ ctest --test-dir build --output-on-failure
 cmake --build build --target Demo
 cmake --build build --target MixedViews
 cmake --build build --target Bench
-cmake --build build --target Model
+cmake --build build --target Model       # only where eacp-mesh exists, below
 ```
 
 Output:
 - `build/Apps/Demo/Demo.app` (macOS bundle)
 - `build/Apps/MixedViews/MixedViews.app`
 - `build/Apps/Bench/Bench.app`
-- `build/Apps/Model/Model.app`
+- `build/Apps/Model/Model.app` (not currently built — see below)
 
 `Bench` reports what a frame costs. Build it `RelWithDebInfo` or the numbers are
 meaningless: `prepare()` is a per-vertex loop and reads 13× slower in a Debug
 build, while `encode()` is API calls and reads the same in both.
 
-`Model` is a glTF inspector over eacp's `Mesh` module. It needs an eacp new
-enough to have that module, so a build against CPM's fetched `main` fails to
-configure until the eacp side of `mesh-gltf` has landed — see EACP_GPU_PLAN.md
-§0.2 for the local-source override, and §5 for what the app is.
+`Model` is a glTF inspector over eacp's `Mesh` module, and `Apps/CMakeLists.txt`
+adds it only `if (TARGET eacp-mesh)`. No eacp branch has that module today —
+the eacp side of `mesh-gltf` never landed — so `Model` is silently skipped and
+its target and bundle do not exist. EACP_GPU_PLAN.md §5 is what the app is.
 
 ### Local eacp checkout
 
-eacp is fetched from GitHub `main` by default. When co-developing both repos,
-override the CPM source at configure time:
+eacp is fetched from GitHub `develop` by default (`GIT_TAG develop` in
+`CMake/FindEACP.cmake`). When co-developing both repos, override the CPM source
+at configure time:
 
 ```bash
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug -DEACP_UNITY_BUILD=OFF \
@@ -113,9 +114,10 @@ global `ImGui` namespace for every call inside it.
 - **Geometry goes through `GPU::StreamingBuffers`.** It is rewritten every frame,
   and writing into a buffer a frame still on the GPU is reading tears the
   picture — `Buffer::update` does not synchronise against frames in flight. The
-  stream hands back a buffer no in-flight frame is reading and recycles it once
-  that frame cannot be, so steady state allocates nothing. `DrawRenderer` used
-  to roll its own rotation; don't bring it back.
+  stream hands back a `GPU::BufferRange`, a slice of an arena no in-flight frame
+  is reading, and reclaims the arena once that frame cannot be, so steady state
+  allocates nothing. `DrawRenderer` used to roll its own rotation; don't bring
+  it back.
 - **`ImDrawIdx`-width indices, copied verbatim.** One vertex buffer serves every
   draw list, and `RenderPass::drawIndexed`'s `baseVertex` says where each list
   starts in it — so nothing is added into the index values and they stay 16-bit.
@@ -133,8 +135,9 @@ global `ImGui` namespace for every call inside it.
   every `setFragmentTexture` call. Changing one without the other makes the two
   backends draw differently.
 - **The view's pass is unlabelled by default.** `ViewOptions::passLabel` is what
-  asks eacp's GPU timer to measure the pass, and timing costs two hardware
-  counter samples per pass — so an app that never reads
+  asks eacp's GPU timer to measure the pass, and timing costs hardware counter
+  samples — two per pass on D3D12, four on Metal, which samples the vertex and
+  fragment stages apart — so an app that never reads
   `GPU::Device::lastFrameTimings()` should not be paying for it. `Apps/Bench`
   sets it; `Demo` does not.
 - **The renderer times itself.** `getPrepareTime()` / `getEncodeTime()` are two
@@ -155,6 +158,29 @@ global `ImGui` namespace for every call inside it.
   if it doesn't.
 - **`ContextScope` on every entry point.** Each view owns a context; a public
   method that does not make its own current will read or write another view's.
+- **Window activation is polled, not subscribed.** `updateFocus` asks
+  `WindowEvents::input.isActive()` each frame, alongside the view's own
+  `hasFocus()` — which alone still says yes after a Cmd+Tab away on macOS, and
+  a key held through it never gets its key-up. A `WindowInputListener` would be
+  the event-driven version, but a listener must remove itself before the window
+  goes, and apps routinely destroy the window before the view — a struct
+  declares the view first. Polling holds no reference to outlive. Don't assign
+  `onActivationChanged` either: it is a single `std::function`, and the view
+  would replace the app's handler.
+- **Size and scale come from the `Frame`, not the view.** `beginFrame` reads
+  `Frame::logicalSize()` / `backingScale()`, which describe the target actually
+  being rendered — the snapshot's scale under `renderToImage`, the new drawable
+  during a live resize. The view's bounds lag that drawable for a frame, and
+  every scissor of that frame lands wrong. (`GPUView::backingScale()` does
+  report a snapshot's scale while it renders, so snapshots alone would not tell
+  the two apart.)
+- **`deviceRestored()` rebuilds the renderer.** After a Windows device loss every
+  buffer, pipeline and texture made on the old device renders nothing. The
+  override first has the old renderer invalidate ImGui's textures — ImGui reads
+  that as a request to create them again from the pixels it still holds — then
+  emplaces a fresh `DrawRenderer`, which is the only reason `renderer` is a
+  `std::optional`. It is the subclass hook rather than `onDeviceRestored`, which
+  stays free for the app.
 - **A system font is loaded by default.** ImGui's built-in ProggyClean is a
   bitmap-style font baked for exactly 13px with no antialiasing, so at any other
   size — and on a Retina panel especially — the whole UI reads as low

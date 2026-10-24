@@ -17,6 +17,18 @@ Everything in this plan except the glTF corpus is on `main` in both
 repositories. §3 carries what each phase actually cost and what the plan got
 wrong about it.
 
+> **Update, against eacp `develop` at `d8f81715`.** This repository now tracks
+> eacp's `develop` branch, not `main` (`GIT_TAG develop` in
+> `CMake/FindEACP.cmake`); `develop` contains `main`. Phase 8 ended split: the
+> imgui-eacp side (`Apps/Model`, `ImGuiView::onBeforePass`) is merged here, and
+> the eacp side — the `Mesh` module — exists on no eacp branch. So
+> `Apps/CMakeLists.txt` adds `Model` only `if (TARGET eacp-mesh)`, and a normal
+> configure skips it. Several sections below describe eacp as it was when they
+> were written and carry a note where it has since moved: §0 (the worktree and
+> `GIT_TAG`), §1.2 (what `StreamingBuffers` became), §1.4 (both items closed or
+> narrowed), Phase 4b and §5.10 (what a pass timing means on Metal), §5.3 (eacp
+> has a CPU `Mat4` now).
+
 | Phase | Branch | State |
 | --- | --- | --- |
 | 1 — base vertex (§1.1) | `gpu-base-vertex` | Done, both backends, merged |
@@ -27,7 +39,7 @@ wrong about it.
 | 5 — culling + depth state (§3) | `gpu-pipeline-state` | Done, both backends, merged |
 | 6 — viewport (§3) | `gpu-viewport` | Done, both backends, merged |
 | 7 — mipmaps (§3) | `gpu-mipmaps` | Done, both backends, merged |
-| 8 — glTF (§5) | `mesh-gltf` | First slice done, both backends, unmerged |
+| 8 — glTF (§5) | `mesh-gltf` | First slice done, both backends. imgui side merged; eacp side on no branch, so `Model` is skipped |
 
 Phases 1 to 7 were stacked, each cut from the one before, so the tip contained
 all of them and landing the lot was one fast-forward per repository. Every name
@@ -45,6 +57,9 @@ DrawRenderer.h(21): error C2039: 'UNorm8x4': is not a member of 'eacp::GPU'
 
 Worth remembering rather than rediscovering — while a phase is in flight here,
 this repository's CI says nothing at all.
+
+The fetch is now `GIT_TAG develop`, which moves the window rather than closing
+it: a change here that needs eacp is red until eacp's side reaches `develop`.
 
 When Phase 7 landed, eacp's `GPUTests` was **191 passed, 0 failed**, up from 141
 before any of this, and the whole suite was **834 tests** in CI where it was 794.
@@ -91,6 +106,15 @@ See §3, Phase 4b.
 
 ## 0. Working setup
 
+> **Superseded as a recipe; kept as the record of how Phases 1–8 were run.** The
+> `eacp-for-imgui` worktree is gone — `$HOME/Code/eacp-for-imgui` is an empty
+> directory — and `FindEACP.cmake` fetches `GIT_TAG develop`, not `main`. The
+> override in CLAUDE.md, `-DCPM_EACP_SOURCE=$HOME/Code/eacp`, is the current
+> one. Everything §0.2 says about the override itself (uppercase `EACP`, `$HOME`
+> not `~`, the cache being sticky, the tag being ignored once a source is given)
+> still holds; read `eacp-for-imgui` as "your local eacp checkout" and `main` as
+> `develop`.
+
 ### 0.1 A dedicated eacp checkout
 
 Every item below is a change to eacp validated by a change to imgui-eacp. That
@@ -124,7 +148,8 @@ copy of the history and keeps the two trees' branch lists apart.
 
 ### 0.2 The CPM connection
 
-`CMake/FindEACP.cmake` in this repo is three lines:
+`CMake/FindEACP.cmake` in this repo is three lines (`GIT_TAG develop` today; it
+was `main` throughout Phases 1–8):
 
 ```cmake
 CPMAddPackage(
@@ -395,6 +420,28 @@ requires `setVertexBuffer` and `drawIndexed` to take a byte offset, which the
 API does not have. Revisit when draw-call overhead is actually measured to
 matter, which is to say after §2.2 exists.
 
+> **Superseded: suballocation is what shipped.** The pool of buffers above
+> landed in Phase 2, and eacp has since replaced it with exactly the arena this
+> paragraph deferred. `Lib/eacp/GPU/Buffer/StreamingBuffers.h` now keeps one
+> arena per frame in flight and hands out slices of it:
+>
+> ```cpp
+> BufferRange write(const void* data, std::int64_t bytes);
+> static constexpr int alignment = 256;
+> ```
+>
+> The API gap that blocked it closed first — `setVertexBuffer`, `drawIndexed`
+> and the rest take a `GPU::BufferRange` (buffer, offset, bytes). Slices start
+> on 256-byte boundaries, the strictest bind offset either API asks for (a
+> D3D12 constant buffer view), so any slice binds anywhere. The arenas are
+> `BufferStorage::Streaming` — written in place, nothing on a command list —
+> and a frame that outgrows its arena gets a second one, folded into one the
+> next time the pool comes round. `bufferCount()` still settles at
+> `framesInFlight`, so the "6 buffers" readings in §3 still mean what they
+> said; `bytesReserved()` is new. `DrawRenderer` holds the two `BufferRange`s
+> `write()` returns and binds those. The frame counter, the no-`advance()`
+> rule and the reasoning about many writes per frame all carried over intact.
+
 ### 1.3 Packed vertex formats
 
 **The gap.** `VertexFormat` offers four options:
@@ -505,6 +552,26 @@ eacp already uses. So the work is an availability check with a fallback against 
 macOS 11 deployment target, and it has a deprecation warning waiting behind it on
 the shapes that already work. Not hard, but not the afternoon the one-line entry
 implies.
+
+> **Update, against eacp `develop`.** Both have moved, by different amounts.
+>
+> *Window activation is closed.* eacp #88 added the multicast this section asked
+> for: `WindowEvents::input` is a `WindowInputTap` (`WindowInput.h`) with
+> `addListener` / `removeListener` and an `isActive()` accessor, fed beside
+> `onActivationChanged` whatever that is set to. `ImGuiView::updateFocus` now
+> requires the window to be active as well as the view to have focus — and it
+> *polls*
+> `isActive()` rather than registering a listener, because a listener must
+> remove itself while the window still exists, and apps routinely destroy the
+> window before the view. The ownership question above went away without this
+> repository touching `onActivationChanged` at all.
+>
+> *The cursor item is down to the diagonals.* eacp #123 implemented
+> `WM_SETCURSOR` in `CompositionHostWindow`, answered from the view under the
+> pointer, so on Windows every shape this backend maps is now applied. The
+> diagonal shapes are still absent from `MouseCursor::Shape`, and eacp still
+> uses `resizeLeftRightCursor` on macOS, so the macOS 15 availability work
+> described above is untouched.
 
 ---
 
@@ -813,7 +880,8 @@ hardware reason recorded there. The shape:
 
 `ImGuiView` gained `ViewOptions::passLabel`, empty by default: two counter
 samples a pass is not much, but an app that never reads the numbers should not
-be paying for them.
+be paying for them. (Four on Metal since eacp #162, which samples a render
+pass's vertex and fragment stages apart — see the note below.)
 
 Numbers from `Bench`, same default load as Layer 1: the GPU frame is **238µs
 p50 / 284µs p95**, of which the `imgui` pass is all of it — there is only the
@@ -833,6 +901,19 @@ Three things worth carrying forward:
   reading 0.19ms each sat inside a frame reading 0.02ms. Two numbers from
   different clocks need a check tight enough to notice they disagree, which is
   now `sum(passes) <= frame + 0.05ms`.
+
+  > **Update: eacp #162 changed what a pass timing is.** On Metal a tile-based
+  > GPU starts a render pass's vertex stage while earlier passes are still
+  > shading, so a pass's start-to-end can cover most of the frame, and spans of
+  > overlapping passes are not something `sum(passes) <= frame` can promise on
+  > that backend. `PassTiming::milliseconds` is now the pass's *share* of the
+  > frame, which is what makes the bound a guarantee rather than a hope: its time
+  > in flight, with any stretch shared with other timed passes split evenly
+  > between them, so shares sum to at most `FrameTimings::milliseconds` on every
+  > backend. The old start-to-end number is `PassTiming::spanMilliseconds`, and
+  > on Metal it is not summable. On D3D12, whose passes do not overlap, the two
+  > are the same. Every pass number in this document was measured before #162,
+  > and is a span.
 - **A new field on `RenderPassDescriptor` needs its own initialiser.** Without
   `= {}` on the new `label`, every `beginPass({colour})` already in eacp warns
   under `-Wmissing-field-initializers`. Three unrelated files turned it up
@@ -1180,6 +1261,16 @@ about what a mesh is, and keeping them apart from the schema mapping is what let
 deliberately **not** in `Mesh.h` — it is an implementation detail of the loader,
 and the tests that touch it include it directly.
 
+> **Update: eacp has a CPU `Mat4` now.** `Maths::Mat4` in
+> `Lib/eacp/Core/Maths/Mat4.h`, beside `Vec.h`: column-major, right-handed,
+> `[0, 1]` depth — the convention this section demands — with `lookAt`,
+> `perspective` and `perspectiveReversedZ`, and documented to agree with the
+> EDSL's own `perspective()`. It
+> landed in `Core` rather than the Mesh module, which is the opposite of the
+> placement argued two paragraphs down — it acquired consumers in eacp's own
+> examples first. A Mesh module written today would use it rather than carry
+> its own; the reasoning below is the record of why one was needed at all.
+
 **A CPU `Mat4` has to be written**, and that is worth flagging because eacp does
 not have one. The matrix helpers are all EDSL-side — `perspective`, `rotateX`,
 `translate` build a `Float4x4` *inside* `define()` from scalar uniforms, which is
@@ -1398,6 +1489,15 @@ absences read as decisions:
 
 ### 5.10 What the first slice cost, and what this section got wrong
 
+> **Update: merged here only.** The imgui-eacp side of `mesh-gltf` — `Apps/Model`
+> and `ImGuiView::onBeforePass` — is merged. The eacp side never reached a
+> branch that survives: there is no `Lib/eacp/Mesh` and no `eacp-mesh` target
+> on eacp `develop` or anywhere else, and the worktree it was built in is empty.
+> `Apps/CMakeLists.txt` therefore gates `Model` on `if (TARGET eacp-mesh)`, so
+> the app is skipped rather than failing the configure. Everything below is the
+> record of what the slice was when it existed; rebuilding it would now start
+> from `Maths::Mat4` (§5.3) and the arena `StreamingBuffers` (§1.2).
+
 **Status: done on `mesh-gltf` in both repositories, verified on both backends,
 not yet merged.** eacp's suite is **41 new tests in `Tests/Mesh`**, and the Mesh
 module added nothing to `GPUTests` — it needed nothing from the GPU one that
@@ -1447,6 +1547,15 @@ The geometry line read 2.2 KB and 1.74× until the UV went back to a `Float2`;
 The inspector costs more than twice what the model costs, which is the first
 thing having both passes labelled is able to say, and exactly the shape Phase 4b
 predicted would be worth knowing.
+
+> These two pass numbers are Metal spans, taken before eacp #162 (see the note in
+> Phase 4b). Two labelled passes is exactly the case where a span overstates a
+> pass on a tile-based GPU — the `ui` pass's vertex stage can start while
+> `model` is still shading — so the two need not sum to the frame, and the
+> "more than twice" ratio is between spans. Today the same reading would be
+> `spanMilliseconds`; `milliseconds` would be the share, and could tell a
+> different story. Left as measured, since the app cannot be built to re-measure
+> them.
 
 **Three assertions passed for the wrong reason and had to be rewritten.** This
 is Phase 5's "a case that passes for one reason is worth as much as one that

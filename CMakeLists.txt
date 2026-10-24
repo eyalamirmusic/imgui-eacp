@@ -20,7 +20,7 @@ include(ImGuiEacpWarnings)
 
 # eacp builds its Graphics and GPU modules on Apple and Windows only, and this
 # library is a GPUView — so say that here rather than letting the configure fail
-# on a missing eacp-sprites target further down.
+# on a missing eacp-gpu target further down.
 if (NOT APPLE AND NOT WIN32)
     message(FATAL_ERROR
             "imgui-eacp needs eacp's GPU module, which builds on macOS, iOS and "

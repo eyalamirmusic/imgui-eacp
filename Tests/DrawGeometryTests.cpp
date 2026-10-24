@@ -105,13 +105,8 @@ auto tVertexColorSurvivesPacking =
 // draw has no observable but the pixels it did not write, so this is the only
 // shape the case can take.
 //
-// Rendered at the view's *own* backing scale rather than at 1. ImGuiView derives
-// io.DisplayFramebufferScale from backingScale(), and the scissor rect is a clip
-// rect multiplied by it — so a snapshot taken at any other scale computes the
-// scissor for a target of a different size, and on a 2x display a 1x snapshot
-// gets a scissor twice too large, which clips nothing. That is a real defect on
-// the snapshot path and it is written up in the README's known gaps; here the
-// two scales are made to agree so this case tests clipping rather than that.
+// Rendered at the view's own backing scale, which is the scale an on-screen
+// frame carries. A snapshot at any other scale is the next case's business.
 auto tClipRectClipsTheDraw = test("DrawGeometry/clipRectClipsTheDraw") = []
 {
     if (!hasDevice())
@@ -164,6 +159,78 @@ auto tClipRectClipsTheDraw = test("DrawGeometry/clipRectClipsTheDraw") = []
 
     check(near(at(16, 32), 0, 255, 0)); // inside the clip: filled
     check(near(at(48, 32), 0, 0, 255)); // outside it: still the clear
+};
+
+// Clipping in a snapshot taken at a scale the view is not displayed at. The
+// scissor is a clip rect times the frame's scale, so a scale taken from the
+// display rather than from the target being drawn computes the scissor for a
+// target of another size, and the clip lands in the wrong place.
+//
+// GPUView::backingScale() also reports the snapshot's scale while one renders,
+// so this guards the behaviour, not the choice of Frame over view: the frame
+// that choice is for, a live resize, is not one a test can produce.
+//
+// The clip is an inset square rather than a half, so a scissor too small and
+// one too large both fail — the far inside corner catches the first, the
+// outside samples the second.
+auto tClipRectFollowsTheSnapshotScale =
+    test("DrawGeometry/clipRectFollowsTheSnapshotScale") = []
+{
+    if (!hasDevice())
+        return;
+
+    class InsetClipView final : public ImGuiView
+    {
+    public:
+        InsetClipView()
+            : ImGuiView(options())
+        {
+        }
+
+    protected:
+        void draw() override
+        {
+            auto* list = ImGui::GetBackgroundDrawList();
+
+            list->PushClipRect(ImVec2 {8, 8}, ImVec2 {40, 40}, false);
+            list->AddRectFilled(
+                ImVec2 {0, 0}, ImVec2 {64, 64}, IM_COL32(0, 255, 0, 255));
+            list->PopClipRect();
+        }
+
+    private:
+        static ViewOptions options()
+        {
+            auto result = ViewOptions {};
+            result.clearColor = {0.0f, 0.0f, 1.0f};
+            result.fontPath = "none";
+            return result;
+        }
+    };
+
+    auto view = InsetClipView {};
+    view.setBounds({0.0f, 0.0f, 64.0f, 64.0f});
+
+    // Fractional, because that is the scale a Windows display setting hands a
+    // view and the one no Mac is at — so it differs from backingScale() on
+    // every machine short of a Windows box at 150%.
+    const auto scale = view.backingScale() == 1.5f ? 3.0f : 1.5f;
+    auto image = view.renderToImage(scale);
+
+    check(image.isValid());
+    check(image.width() == (int) (64 * scale));
+    check(image.height() == (int) (64 * scale));
+
+    auto at = [&](float xPoints, float yPoints)
+    { return image.at((int) (xPoints * scale), (int) (yPoints * scale)); };
+
+    check(near(at(12, 12), 0, 255, 0));
+    check(near(at(36, 36), 0, 255, 0));
+
+    check(near(at(4, 24), 0, 0, 255));
+    check(near(at(24, 4), 0, 0, 255));
+    check(near(at(52, 24), 0, 0, 255));
+    check(near(at(24, 52), 0, 0, 255));
 };
 
 // Backing scale. The snapshot is taken at a density, and ImGui works in logical

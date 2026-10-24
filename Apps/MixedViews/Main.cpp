@@ -253,17 +253,9 @@ Graphics::WindowOptions windowOptions()
 
     return options;
 }
-
-struct MixedApp
-{
-    MixedApp() { window.setContentView(root); }
-
-    MixedRoot root;
-    Graphics::Window window {windowOptions()};
-};
 } // namespace
 
 int main()
 {
-    return Apps::run<MixedApp>();
+    return Graphics::runWindowedApp<MixedRoot>(windowOptions());
 }

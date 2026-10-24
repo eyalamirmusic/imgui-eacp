@@ -65,8 +65,10 @@ struct DrawShader final : GPU::ShaderProgram
 // defaults.
 struct DrawTarget
 {
-    // GPUView::sampleCount() for a drawable, or 1 for a texture target — a
-    // texture on eacp being single-sampled by construction.
+    // GPUView::sampleCount() for a drawable, and Texture::sampleCount() for a
+    // texture target. A multisampled target is drawn into its multisampled twin
+    // and resolved into the texture as the pass ends, so the count the pipeline
+    // has to match is that one, not the single-sampled picture read afterwards.
     int sampleCount = 1;
 
     // Whether the pass carries a depth-stencil attachment. Not a request for
@@ -112,6 +114,12 @@ public:
     // this before destroying its context, which is the one moment ImGui cannot
     // ask for the destroys itself.
     void releaseTextures(ImVector<ImTextureData*>& atlasTextures);
+
+    // Hands back every texture that has a GPU object and leaves ImGui to ask
+    // for each again. For a device restore, where every one of them was made on
+    // a device that is gone — so unlike releaseTextures, a texture another
+    // context still references is no reason to keep it.
+    void invalidateTextures(ImVector<ImTextureData*>& atlasTextures);
 
     // The ImTextureID this backend stores in ImDrawCmd, and therefore what
     // ImGui::Image() takes: a pointer to a GPU::Texture the caller keeps alive

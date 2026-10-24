@@ -65,7 +65,7 @@ std::string platformFontPath()
 
 ImGuiView::ImGuiView(const ViewOptions& optionsToUse)
     : options(optionsToUse)
-    , renderer(optionsToUse.sampleCount)
+    , renderer(std::in_place, optionsToUse.sampleCount)
 {
     setSampleCount(options.sampleCount);
     setContinuous(options.continuous);
@@ -95,7 +95,7 @@ ImGuiView::~ImGuiView()
 
     // The one moment ImGui cannot ask for the destroys itself: the atlases go
     // down with the context, so the GPU textures have to be handed back first.
-    renderer.releaseTextures(ImGui::GetPlatformIO().Textures);
+    renderer->releaseTextures(ImGui::GetPlatformIO().Textures);
 
     // ImGui::Shutdown asserts that a backend cleared what it registered, which
     // is how it catches a context outliving the thing that was drawing it.
@@ -197,17 +197,22 @@ double ImGuiView::secondsSinceLastFrame()
     return std::clamp(elapsed, 1.0 / 1000.0, 0.1);
 }
 
-void ImGuiView::beginFrame()
+void ImGuiView::beginFrame(const GPU::Frame& frame)
 {
     auto& io = ImGui::GetIO();
 
-    const auto bounds = getLocalBounds();
-    const auto scale = backingScale();
+    // Read off the frame rather than the view, because the frame's target is
+    // what the pass draws into. The view's bounds are what it will be once
+    // layout is over, and the one frame where the two disagree — a live resize
+    // whose drawable is already the new size — would project and scissor for a
+    // target of another size.
+    const auto size = frame.logicalSize();
+    const auto scale = frame.backingScale();
 
     // Logical points, exactly like the rest of the view hierarchy. The atlas is
     // rasterized at `scale` on top of that, so a 15pt font is 15pt on both
     // panels of a mixed-DPI setup.
-    io.DisplaySize = ImVec2 {bounds.w, bounds.h};
+    io.DisplaySize = ImVec2 {size.x, size.y};
     io.DisplayFramebufferScale = ImVec2 {scale, scale};
     io.DeltaTime = (float) secondsSinceLastFrame();
 
@@ -218,7 +223,16 @@ void ImGuiView::beginFrame()
 
 void ImGuiView::updateFocus()
 {
-    const auto focused = hasFocus();
+    // A view keeps its place as first responder when its window stops being
+    // key, so on macOS hasFocus() alone still says yes after a Cmd+Tab away —
+    // and a key held through it never gets its key-up.
+    //
+    // Polled rather than listened for: an app declares the view before the
+    // window, so the window and its tap go first, and a listener would have
+    // to unsubscribe from something already destroyed.
+    const auto* window = getWindow();
+    const auto focused =
+        hasFocus() && (window == nullptr || window->events.input.isActive());
 
     if (focused == wasFocused)
         return;
@@ -242,7 +256,7 @@ void ImGuiView::render(GPU::Frame& frame)
 {
     auto scope = ContextScope {context};
 
-    beginFrame();
+    beginFrame(frame);
     draw();
     ImGui::Render();
 
@@ -253,7 +267,7 @@ void ImGuiView::render(GPU::Frame& frame)
 
     // Everything that touches a resource happens before the pass opens: both
     // backends want their uploads outside an encoder.
-    renderer.prepare(*drawData);
+    renderer->prepare(*drawData);
     updateCursor();
 
     // Before the pass opens rather than inside it: what this is for is a pass of
@@ -264,7 +278,18 @@ void ImGuiView::render(GPU::Frame& frame)
     auto pass = frame.beginPass({.clearColor = options.clearColor,
                                  .clear = true,
                                  .label = options.passLabel});
-    renderer.encode(pass);
+    renderer->encode(pass);
+}
+
+void ImGuiView::deviceRestored()
+{
+    auto scope = ContextScope {context};
+
+    // The textures first, while the renderer that owns them is still alive to
+    // release them. ImGui reads a backend-side destroy it did not ask for as a
+    // request to create the texture again, from the pixels it still holds.
+    renderer->invalidateTextures(ImGui::GetPlatformIO().Textures);
+    renderer.emplace(options.sampleCount);
 }
 
 void ImGuiView::mouseDown(const Graphics::MouseEvent& event)

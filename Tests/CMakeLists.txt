@@ -19,7 +19,9 @@ set(imgui_eacp_test_sources
 if (APPLE OR WIN32)
     list(APPEND imgui_eacp_test_sources
             DrawGeometryTests.cpp
-            ContextTests.cpp)
+            ContextTests.cpp
+            FocusTests.cpp
+            DeviceRestoreTests.cpp)
 endif ()
 
 nano_add_executable(ImGuiEacpTests

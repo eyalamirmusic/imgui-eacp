@@ -23,9 +23,10 @@ using namespace eacp;
 namespace
 {
 // The model draws into a texture rather than the drawable, so its pass gets a
-// depth buffer the UI's pass does not have. A texture target is single-sampled
-// and this one is RGBA rather than the drawable's BGRA — the renderer is built
-// to match it, which is what the two arguments here are.
+// depth buffer the UI's pass does not have. Viewport leaves the texture's
+// sampleCount at 1, though eacp can multisample a texture target, and makes it
+// RGBA rather than the drawable's BGRA — the renderer is built to match both,
+// which is what the two arguments here are.
 constexpr auto viewportSamples = 1;
 
 struct ModelView final : Gui::ImGuiView
@@ -203,9 +204,9 @@ struct ModelView final : Gui::ImGuiView
     {
         ImGui::TextDisabled("%s", source.c_str());
 
-        // A path field rather than a file dialog because eacp has no file
-        // chooser to call, and one typed path is a smaller thing to add than a
-        // platform dialog to the framework. Both .gltf and .glb load through the
+        // A typed path only. eacp does have a platform dialog
+        // (Apps::chooseFile / chooseFileAsync) that a browse button could
+        // call; this field predates it. Both .gltf and .glb load through the
         // same call.
         ImGui::SetNextItemWidth(-70.0f);
 
