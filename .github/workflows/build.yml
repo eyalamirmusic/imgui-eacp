@@ -39,6 +39,16 @@ jobs:
         with:
           arch: ${{ matrix.msvc-arch }}
 
+      # The dev shell appends Visual Studio's own LLVM to PATH, after the
+      # image's standalone C:\Program Files\LLVM, which lags behind the STL's
+      # minimum Clang. Put the one that ships with the MSVC toolset first.
+      - name: Use Visual Studio's clang-cl
+        if: matrix.name == 'Windows Clang'
+        run: |
+          $llvm = Join-Path $env:VCINSTALLDIR 'Tools\Llvm\x64\bin'
+          & (Join-Path $llvm 'clang-cl.exe') --version
+          Add-Content $env:GITHUB_PATH $llvm
+
       - name: Configure
         run: cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug -DEACP_UNITY_BUILD=OFF ${{ matrix.cmake-flags }}
 
