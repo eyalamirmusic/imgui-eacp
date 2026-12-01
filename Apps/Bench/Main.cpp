@@ -117,7 +117,7 @@ struct BenchView final : Gui::ImGuiView
     // The pass has to be named for the hardware to time it at all, and this is
     // the app whose whole job is reading those numbers.
     BenchView()
-        : Gui::ImGuiView(Gui::ViewOptions {.passLabel = "imgui"})
+        : Gui::ImGuiView(Gui::ViewOptions {.fontPath = {}, .passLabel = "imgui"})
     {
     }
 

@@ -32,7 +32,7 @@ constexpr auto viewportSamples = 1;
 struct ModelView final : Gui::ImGuiView
 {
     ModelView()
-        : Gui::ImGuiView({.passLabel = "ui"})
+        : Gui::ImGuiView({.fontPath = {}, .passLabel = "ui"})
         , renderer(viewportSamples,
                    GPU::pixelFormatFor(GPU::TextureFormat::RGBA8Unorm))
     {
