@@ -4,6 +4,15 @@ project(imgui-eacp VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Nothing here or in eacp uses C++ modules, so nothing is scanned for them, the
+# same as eacp's own eacp_default_setup() does when it is the top-level project.
+# Since CMake 4.5 every scanned C++20 target also gets a synthesized `import std`
+# target, built with that target's options but the top-level directory's
+# per-config flags. eacp's force-optimized targets (fmt, ...) add /O2 and strip
+# /RTC1 only in their own directory, so with cl in Debug their std module was
+# compiled with both, which cl rejects (D8016).
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 if (APPLE)
     enable_language(OBJCXX)
 
